@@ -368,7 +368,8 @@ const DB = {
 
 const EMPLEADOS_DEFAULT = [{"legajo":"17","nombre":"DIAZ, Marcelo Jorge"},{"legajo":"20","nombre":"BRAVO, Julio Cesar"},{"legajo":"32","nombre":"ALUSTIZA, Juan Carlos"},{"legajo":"48","nombre":"RODRIGUEZ, Fabricio German"},{"legajo":"60","nombre":"ZULIANI, Daniel Alberto"},{"legajo":"73","nombre":"COCCO, Martin Edgardo"},{"legajo":"100","nombre":"DI GENNARO, Luciano Alberto"},{"legajo":"107","nombre":"ACOSTA, Ricardo Hernan"},{"legajo":"187","nombre":"FERNANDEZ, Luis Alberto"},{"legajo":"238","nombre":"BRAVO, Gabriel Emanuel"},{"legajo":"258","nombre":"HEREDIA, Ariel Enrique"},{"legajo":"287","nombre":"ALANIZ, Mayco Isaias"},{"legajo":"290","nombre":"FERREIRA, Alvaro Gonzalo"},{"legajo":"332","nombre":"YRUSTA, Jose Gabriel"},{"legajo":"341","nombre":"YUNES, Jonas Ricardo"},{"legajo":"348","nombre":"RAUCHS, Ariel Agustin"},{"legajo":"356","nombre":"BLANCHET CLAVELES, Eduardo"},{"legajo":"373","nombre":"ORTUBIA, Eric Alberto"},{"legajo":"374","nombre":"SOLTERMANN, Jonathan Gabriel"},{"legajo":"386","nombre":"SALGAN, Leonel Simon"},{"legajo":"401","nombre":"REYNOSO, Paul Bautista"},{"legajo":"410","nombre":"ROMO, Lucas"},{"legajo":"422","nombre":"ZUÑIGA, Ariel Abel"},{"legajo":"424","nombre":"GHIGLIONE, Alejandro"},{"legajo":"425","nombre":"GONZALEZ, Alberto Santos"},{"legajo":"428","nombre":"PERVIEUX, Pablo Adrian"},{"legajo":"429","nombre":"CIRUELOS, Matias Ezequiel"},{"legajo":"432","nombre":"DOMINGUEZ, Micaias"},{"legajo":"435","nombre":"FERRA, Martin"},{"legajo":"436","nombre":"RIMOLDI, Luis Emilio"},{"legajo":"438","nombre":"FERREYRA, Jeremias"}];
 let empleados = DB.get('empleados') || EMPLEADOS_DEFAULT;
-let sectores = DB.get('sectores') || ['Producción','Administración','Depósito','Mantenimiento','RRHH','Calidad'];
+const SECTORES_DEFAULT = ['Producción','Administración','Depósito','Mantenimiento','RRHH','Calidad'];
+let sectores = DB.get('sectores') || [...SECTORES_DEFAULT];
 let incidencias = DB.get('incidencias') || [];
 let configSheets = DB.get('config') || { sheetId:'', apiKey:'' };
 let camposExtra = [];
@@ -509,97 +510,114 @@ function quitarCampoExtra(i) {
 
 // ─── MICRÓFONO (Web Speech API) ───────────────────────────────────────────────
 let currentRecognition = null;
+let micStopping = false;
 
 function startMic(fieldId, btnId) {
   const btn = document.getElementById(btnId);
 
-  // Si ya está escuchando este campo → detener
+  // Si ya está escuchando → detener manualmente
   if (activeMic === fieldId && currentRecognition) {
+    micStopping = true;
     currentRecognition.stop();
     return;
   }
 
-  // Detener cualquier otra instancia activa
+  // Detener cualquier otra instancia
   if (currentRecognition) {
+    micStopping = true;
     currentRecognition.abort();
     currentRecognition = null;
   }
-  if (activeMic) {
-    document.querySelectorAll('.mic-btn').forEach(b => {
-      b.classList.remove('listening');
-      b.innerHTML = '🎙️';
-    });
-  }
+  document.querySelectorAll('.mic-btn').forEach(b => {
+    b.classList.remove('listening');
+    b.innerHTML = '🎙️';
+  });
 
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRecognition) {
-    toast('Tu navegador no soporta dictado por voz. Usá Chrome.', true);
+    toast('Usá Chrome para el dictado por voz', true);
     return;
   }
 
   const field = document.getElementById(fieldId);
-  const recognition = new SpeechRecognition();
-  recognition.lang = 'es-AR';
-  recognition.continuous = true;
-  recognition.interimResults = true;
-  recognition.maxAlternatives = 1;
 
-  const baseText = field.value.trim();
-  let finalText = baseText;
+  // Acumulamos texto por bloques para evitar repetición
+  // continuous:false + reinicio manual = cada "frase" es un bloque limpio
+  let acumulado = field.value.trim();
+  let sesionActiva = true;
+  micStopping = false;
 
-  recognition.onstart = () => {
-    activeMic = fieldId;
+  function iniciarBloque() {
+    if (!sesionActiva || micStopping) return;
+
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'es-AR';
+    recognition.continuous = false;      // Un bloque por vez → sin repetición
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
     currentRecognition = recognition;
-    btn.classList.add('listening');
-    btn.innerHTML = '⏹️';
-    toast('🔴 Dictando… tocá ⏹️ para terminar');
-  };
 
-  recognition.onresult = (e) => {
-    let interim = '';
-    finalText = baseText;
-    for (let i = 0; i < e.results.length; i++) {
-      const t = e.results[i][0].transcript;
-      if (e.results[i].isFinal) {
-        finalText += (finalText ? ' ' : '') + t;
-      } else {
-        interim += t;
-      }
-    }
-    // Mostrar en tiempo real: texto final + interim en gris
-    field.value = finalText + (interim ? ' ' + interim : '');
-  };
-
-  recognition.onend = () => {
-    btn.classList.remove('listening');
-    btn.innerHTML = '🎙️';
-    activeMic = null;
-    currentRecognition = null;
-    // Limpiar y dejar solo el texto final
-    field.value = finalText.trim();
-    if (finalText.trim()) toast('✓ Dictado guardado');
-  };
-
-  recognition.onerror = (e) => {
-    btn.classList.remove('listening');
-    btn.innerHTML = '🎙️';
-    activeMic = null;
-    currentRecognition = null;
-    const msgs = {
-      'not-allowed': 'Permiso de micrófono denegado. Habilitalo en Chrome → Configuración del sitio.',
-      'no-speech': 'No se detectó voz. Intentá de nuevo.',
-      'network': 'Sin conexión. El dictado requiere internet.',
-      'aborted': ''
+    recognition.onstart = () => {
+      activeMic = fieldId;
+      btn.classList.add('listening');
+      btn.innerHTML = '⏹️';
     };
-    const msg = msgs[e.error] || ('Error: ' + e.error);
-    if (msg) toast(msg, true);
-  };
 
-  try {
-    recognition.start();
-  } catch(e) {
-    toast('No se pudo iniciar el micrófono', true);
+    recognition.onresult = (e) => {
+      // Solo el último resultado (evita acumulación interna)
+      const result = e.results[e.results.length - 1];
+      const texto = result[0].transcript;
+      if (result.isFinal) {
+        acumulado = acumulado ? acumulado + ' ' + texto : texto;
+        field.value = acumulado;
+      } else {
+        // Mostrar interim sin agregarlo al acumulado
+        field.value = acumulado ? acumulado + ' ' + texto : texto;
+      }
+    };
+
+    recognition.onend = () => {
+      if (micStopping || !sesionActiva) {
+        // El usuario paró → terminar sesión
+        btn.classList.remove('listening');
+        btn.innerHTML = '🎙️';
+        field.value = acumulado.trim();
+        activeMic = null;
+        currentRecognition = null;
+        sesionActiva = false;
+        if (acumulado.trim()) toast('✓ Dictado listo');
+      } else {
+        // Pausa natural → reiniciar bloque automáticamente
+        setTimeout(iniciarBloque, 100);
+      }
+    };
+
+    recognition.onerror = (e) => {
+      if (e.error === 'aborted' || e.error === 'no-speech') {
+        // no-speech: pausa larga → seguir escuchando
+        if (e.error === 'no-speech' && !micStopping) {
+          setTimeout(iniciarBloque, 200);
+          return;
+        }
+        return;
+      }
+      sesionActiva = false;
+      btn.classList.remove('listening');
+      btn.innerHTML = '🎙️';
+      activeMic = null;
+      currentRecognition = null;
+      const msgs = {
+        'not-allowed': 'Permiso denegado. Habilitá el micrófono en Chrome.',
+        'network': 'Sin conexión a internet.',
+      };
+      toast(msgs[e.error] || ('Error: ' + e.error), true);
+    };
+
+    try { recognition.start(); } catch(e) { /* ya iniciado */ }
   }
+
+  toast('🔴 Dictando… tocá ⏹️ para terminar');
+  iniciarBloque();
 }
 
 // ─── GUARDAR INCIDENCIA ───────────────────────────────────────────────────────
