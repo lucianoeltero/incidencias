@@ -157,7 +157,15 @@
   .field-preview { background: var(--bg3); border-radius: var(--radius); padding: 10px 12px; font-size: 13px; color: var(--text2); border: 1px solid var(--border); }
   .field-preview strong { color: var(--text); display: block; margin-bottom: 2px; font-size: 14px; }
 
-  /* LOADING */
+  /* IMAGEN */
+  .img-upload-area { border: 2px dashed var(--border2); border-radius: var(--radius-lg); padding: 20px; text-align: center; cursor: pointer; transition: border-color .15s; background: var(--bg3); }
+  .img-upload-area:hover { border-color: var(--accent); }
+  .img-upload-area.has-img { padding: 0; border: 1px solid var(--border2); overflow: hidden; }
+  .img-preview { width: 100%; max-height: 220px; object-fit: cover; border-radius: calc(var(--radius-lg) - 2px); display: block; }
+  .img-upload-label { font-size: 13px; color: var(--text3); margin-top: 6px; }
+  .img-actions { display: flex; gap: 8px; margin-top: 8px; }
+  .card-img { width: 100%; max-height: 140px; object-fit: cover; border-radius: 0 0 calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px); margin-top: 8px; display: block; }
+
   .loading { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--text3); font-size: 13px; padding: 20px; }
   .spinner { width: 16px; height: 16px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .6s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -242,6 +250,19 @@
         <button class="btn btn-secondary btn-sm" onclick="agregarCampoExtra()">+ Agregar campo extra</button>
       </div>
 
+      <div class="form-section">
+        <div class="form-label">Imagen / Foto</div>
+        <input type="file" id="img-input" accept="image/*" capture="environment" style="display:none" onchange="cargarImagen(this)" />
+        <div class="img-upload-area" id="img-upload-area" onclick="document.getElementById('img-input').click()">
+          <div style="font-size:32px">📷</div>
+          <div class="img-upload-label">Tocá para tomar foto o elegir imagen</div>
+        </div>
+        <div class="img-actions" id="img-actions" style="display:none">
+          <button class="btn btn-secondary btn-sm" onclick="document.getElementById('img-input').click()">🔄 Cambiar</button>
+          <button class="btn btn-danger btn-sm" onclick="quitarImagen()">✕ Quitar</button>
+        </div>
+      </div>
+
       <button class="btn btn-primary" id="btn-guardar" onclick="guardarIncidencia()">
         <span>💾</span> Guardar incidencia
       </button>
@@ -260,15 +281,10 @@
     <!-- CONFIG -->
     <div class="view" id="view-config">
       <div class="config-section">
-        <div class="config-section-title">Google Sheets</div>
-        <div class="form-label">ID de la hoja</div>
-        <input type="text" id="sheet-id" placeholder="1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgVE2upms" />
-        <p class="hint">URL de tu hoja: docs.google.com/spreadsheets/d/<strong>[este-id]</strong>/edit</p>
-        <div style="margin-top:10px;">
-          <div class="form-label">API Key de Google</div>
-          <input type="text" id="api-key" placeholder="AIzaSy…" />
-          <p class="hint">Generala en <a href="https://console.cloud.google.com" target="_blank">console.cloud.google.com</a> → APIs → Sheets API. <a href="#" onclick="showSheetsHelp()">Ver instrucciones</a></p>
-        </div>
+        <div class="config-section-title">☁️ Google Sheets</div>
+        <div class="form-label">URL del script</div>
+        <input type="text" id="script-url" placeholder="https://script.google.com/macros/s/…/exec" />
+        <p class="hint">URL de tu Apps Script publicado. Ya está configurada para esta instalación.</p>
         <div style="margin-top:12px;" class="btn-row">
           <button class="btn btn-secondary btn-sm" onclick="probarConexion()">🔌 Probar</button>
           <button class="btn btn-primary btn-sm" onclick="guardarConfigSheets()">Guardar</button>
@@ -371,11 +387,13 @@ let empleados = DB.get('empleados') || EMPLEADOS_DEFAULT;
 const SECTORES_DEFAULT = ['Producción','Administración','Depósito','Mantenimiento','RRHH','Calidad'];
 let sectores = DB.get('sectores') || [...SECTORES_DEFAULT];
 let incidencias = DB.get('incidencias') || [];
-let configSheets = DB.get('config') || { sheetId:'', apiKey:'' };
+const SCRIPT_URL_DEFAULT = 'https://script.google.com/macros/s/AKfycbzwFDsGUH7Bg2yeRoamdx3_rFQ_GxlIE-gGcIJgzaqUGr1SKpEINP21gA2hhr6TTtE7lQ/exec';
+let configSheets = DB.get('config') || { scriptUrl: SCRIPT_URL_DEFAULT };
 let camposExtra = [];
 let empSeleccionado = null;
 let activeMic = null;
 let editIdx = null;
+let imagenBase64 = null;
 
 // ─── INIT ─────────────────────────────────────────────────────────────────────
 function init() {
@@ -384,11 +402,9 @@ function init() {
   renderSectorSelect();
   updateHeaderSub();
   updateBadge();
-  if (configSheets.sheetId) {
-    document.getElementById('sheet-id').value = configSheets.sheetId;
-    document.getElementById('api-key').value = configSheets.apiKey;
-    setSyncStatus('connected');
-  }
+  const url = configSheets.scriptUrl || SCRIPT_URL_DEFAULT;
+  document.getElementById('script-url').value = url;
+  if (url) setSyncStatus('connected');
   renderEmpleadosInfo();
 }
 
@@ -398,7 +414,7 @@ function hoy() {
 
 function updateHeaderSub() {
   const el = document.getElementById('header-sub');
-  if (configSheets.sheetId) {
+  if (configSheets.scriptUrl) {
     el.textContent = '● sheets conectado';
     el.style.color = 'var(--success)';
   } else {
@@ -620,6 +636,46 @@ function startMic(fieldId, btnId) {
   iniciarBloque();
 }
 
+// ─── IMAGEN ───────────────────────────────────────────────────────────────────
+function cargarImagen(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    // Comprimir antes de guardar
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      const MAX = 1200;
+      let w = img.width, h = img.height;
+      if (w > MAX) { h = h * MAX / w; w = MAX; }
+      if (h > MAX) { w = w * MAX / h; h = MAX; }
+      canvas.width = w; canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      imagenBase64 = canvas.toDataURL('image/jpeg', 0.75);
+      mostrarPreviewImagen(imagenBase64);
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function mostrarPreviewImagen(src) {
+  const area = document.getElementById('img-upload-area');
+  area.classList.add('has-img');
+  area.innerHTML = `<img class="img-preview" src="${src}" />`;
+  document.getElementById('img-actions').style.display = 'flex';
+}
+
+function quitarImagen() {
+  imagenBase64 = null;
+  const area = document.getElementById('img-upload-area');
+  area.classList.remove('has-img');
+  area.innerHTML = `<div style="font-size:32px">📷</div><div class="img-upload-label">Tocá para tomar foto o elegir imagen</div>`;
+  document.getElementById('img-actions').style.display = 'none';
+  document.getElementById('img-input').value = '';
+}
+
 // ─── GUARDAR INCIDENCIA ───────────────────────────────────────────────────────
 async function guardarIncidencia() {
   const fecha = document.getElementById('fecha').value;
@@ -633,6 +689,7 @@ async function guardarIncidencia() {
   if (!descripcion) { toast('Escribí la descripción', true); return; }
 
   const extras = camposExtra.filter(c => c.nombre.trim());
+  const imagen = imagenBase64 || null;
 
   const inc = {
     id: Date.now(),
@@ -643,6 +700,7 @@ async function guardarIncidencia() {
     descripcion,
     observacion,
     extras,
+    imagen,
     sync: false,
   };
 
@@ -655,7 +713,7 @@ async function guardarIncidencia() {
   btn.disabled = true;
 
   let syncOk = false;
-  if (configSheets.sheetId && configSheets.apiKey) {
+  if (configSheets.scriptUrl) {
     syncOk = await appendToSheets(inc);
   }
 
@@ -681,68 +739,50 @@ function resetForm() {
   empSeleccionado = null;
   camposExtra = [];
   renderCamposExtra();
+  quitarImagen();
 }
 
-// ─── GOOGLE SHEETS ────────────────────────────────────────────────────────────
-const HEADERS = ['Fecha','Empleado','Legajo','Sector','Descripción','Observación','ID'];
-
+// ─── GOOGLE SHEETS VÍA APPS SCRIPT ───────────────────────────────────────────
 async function appendToSheets(inc) {
-  const { sheetId, apiKey } = configSheets;
-  const sheetName = 'Incidencias';
-  const url = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/${sheetName}!A1:A1?key=${apiKey}`;
-  
+  const url = configSheets.scriptUrl || SCRIPT_URL_DEFAULT;
+  if (!url) return false;
   try {
-    const checkRes = await fetch(url);
-    const checkData = await checkRes.json();
-    const isEmpty = !checkData.values || !checkData.values.length;
-
-    const row = [inc.fecha, inc.nombre, inc.legajo, inc.sector, inc.descripcion, inc.observacion, inc.id];
-    inc.extras.forEach(e => row.push(`${e.nombre}: ${e.valor}`));
-
-    const appendUrl = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/${sheetName}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS&key=${apiKey}`;
-    
-    const body = { values: [] };
-    if (isEmpty) body.values.push(HEADERS);
-    body.values.push(row);
-
-    const res = await fetch(appendUrl, {
+    const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
+      body: JSON.stringify(inc),
     });
-
-    return res.ok;
+    const data = await res.json();
+    return data.ok === true;
   } catch(e) {
-    console.error(e);
+    console.error('Sheets error:', e);
     return false;
   }
 }
 
 async function probarConexion() {
-  const sheetId = document.getElementById('sheet-id').value.trim();
-  const apiKey = document.getElementById('api-key').value.trim();
-  if (!sheetId || !apiKey) { toast('Completá los campos', true); return; }
-  
+  const url = document.getElementById('script-url').value.trim();
+  if (!url) { toast('Ingresá la URL del script', true); return; }
   const el = document.getElementById('sheets-status');
-  el.innerHTML = '<div class="loading"><div class="spinner"></div> Probando conexión…</div>';
-  
+  el.innerHTML = '<div class="loading"><div class="spinner"></div> Probando…</div>';
   try {
-    const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sheetId}?key=${apiKey}`);
+    // Mandamos un registro de prueba vacío para ver si responde
+    const res = await fetch(url, {
+      method: 'POST',
+      body: JSON.stringify({ test: true, fecha:'', nombre:'', legajo:'', sector:'', descripcion:'TEST', observacion:'', id:'test', extras:[] }),
+    });
     const data = await res.json();
-    if (data.error) throw new Error(data.error.message);
-    el.innerHTML = `<div class="sheets-connected"><span>✓ Conectado: "${data.properties.title}"</span></div>`;
+    el.innerHTML = `<div class="sheets-connected"><span>✓ Conexión exitosa con Google Sheets</span></div>`;
   } catch(e) {
-    el.innerHTML = `<div style="color:var(--danger);font-size:13px;margin-top:8px;">✕ Error: ${e.message}</div>`;
+    el.innerHTML = `<div style="color:var(--danger);font-size:13px;margin-top:8px;">✕ No se pudo conectar. Verificá la URL.</div>`;
   }
 }
 
 function guardarConfigSheets() {
-  const sheetId = document.getElementById('sheet-id').value.trim();
-  const apiKey = document.getElementById('api-key').value.trim();
-  configSheets = { sheetId, apiKey };
+  const url = document.getElementById('script-url').value.trim();
+  configSheets = { scriptUrl: url };
   DB.set('config', configSheets);
   updateHeaderSub();
-  if (sheetId) setSyncStatus('connected'); else setSyncStatus('offline');
+  setSyncStatus(url ? 'connected' : 'offline');
   toast('Configuración guardada');
 }
 
@@ -849,6 +889,7 @@ function renderHistorial() {
       <div class="card-sector">${inc.sector}</div>
       <div class="card-desc">${inc.descripcion}</div>
       ${inc.observacion ? `<div class="card-desc" style="color:var(--text3);margin-top:4px;">↳ ${inc.observacion}</div>` : ''}
+      ${inc.imagen ? `<img class="card-img" src="${inc.imagen}" onclick="verImagenCompleta(event,'${inc.id}')" />` : ''}
     </div>`;
   }).join('');
 }
@@ -922,6 +963,21 @@ function editarIncidencia(idx) {
         <input type="text" id="edit-extra-${i}" value="${e.valor}" />
       </div>
     `).join('')}
+    <div class="form-section">
+      <div class="form-label">Imagen / Foto</div>
+      <input type="file" id="edit-img-input" accept="image/*" capture="environment" style="display:none" onchange="cargarImagenEdit(this,${idx})" />
+      ${inc.imagen
+        ? `<div class="img-upload-area has-img" style="margin-bottom:8px;"><img class="img-preview" src="${inc.imagen}" /></div>
+           <div class="img-actions">
+             <button class="btn btn-secondary btn-sm" onclick="document.getElementById('edit-img-input').click()">🔄 Cambiar</button>
+             <button class="btn btn-danger btn-sm" onclick="quitarImagenEdit(${idx})">✕ Quitar</button>
+           </div>`
+        : `<div class="img-upload-area" id="edit-img-area" onclick="document.getElementById('edit-img-input').click()">
+             <div style="font-size:28px">📷</div>
+             <div class="img-upload-label">Tocá para agregar foto</div>
+           </div>`
+      }
+    </div>
     <div class="btn-row" style="margin-top:16px;">
       <button class="btn btn-danger" onclick="eliminarIncidencia(${idx})">🗑 Eliminar</button>
       <button class="btn btn-primary" onclick="guardarEdicion(${idx})">💾 Guardar</button>
@@ -949,6 +1005,51 @@ function selEditEmp(nombre, legajo) {
   document.getElementById('edit-emp-search').value = nombre;
   document.getElementById('edit-legajo').value = legajo;
   document.getElementById('edit-ac-list').classList.remove('open');
+}
+
+function cargarImagenEdit(input, idx) {
+  const file = input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      const MAX = 1200;
+      let w = img.width, h = img.height;
+      if (w > MAX) { h = h * MAX / w; w = MAX; }
+      if (h > MAX) { w = w * MAX / h; h = MAX; }
+      canvas.width = w; canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      incidencias[idx].imagen = canvas.toDataURL('image/jpeg', 0.75);
+      DB.set('incidencias', incidencias);
+      // Refrescar el área de imagen en el modal
+      const area = document.getElementById('edit-img-area');
+      if (area) {
+        area.classList.add('has-img');
+        area.innerHTML = `<img class="img-preview" src="${incidencias[idx].imagen}" />`;
+      }
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function quitarImagenEdit(idx) {
+  incidencias[idx].imagen = null;
+  DB.set('incidencias', incidencias);
+  editarIncidencia(idx); // refrescar modal
+}
+
+function verImagenCompleta(e, id) {
+  e.stopPropagation();
+  const inc = incidencias.find(i => String(i.id) === String(id));
+  if (!inc?.imagen) return;
+  const overlay = document.createElement('div');
+  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:999;display:flex;align-items:center;justify-content:center;padding:16px;';
+  overlay.onclick = () => overlay.remove();
+  overlay.innerHTML = `<img src="${inc.imagen}" style="max-width:100%;max-height:100%;border-radius:8px;object-fit:contain;" />`;
+  document.body.appendChild(overlay);
 }
 
 async function guardarEdicion(idx) {
